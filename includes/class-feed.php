@@ -20,6 +20,7 @@ namespace Friends;
 class Feed {
 	const XMLNS = 'wordpress-plugin-friends:feed-additions:1';
 	const COMMENTS_FEED_META = 'comments-feed';
+	const POST_URL_META = '_friends_post_url';
 
 	/**
 	 * Contains a reference to the Friends class.
@@ -694,8 +695,11 @@ class Feed {
 				continue;
 			}
 
-			// Fallback, when no friends plugin is installed.
-			$item->post_id     = $item->permalink;
+			// ActivityPub identifies the object separately from its public link.
+			$external_id = $item->meta['external-id'] ?? '';
+			$external_id = is_string( $external_id ) ? esc_url_raw( $external_id ) : '';
+			$object_id = $external_id ? $external_id : $item->permalink;
+			$item->post_id     = $object_id;
 			$item->post_status = 'publish';
 			if ( ( ! $item->post_content && ! $item->title ) || ! $item->permalink ) {
 				continue;
@@ -710,7 +714,10 @@ class Feed {
 			}
 
 			if ( is_null( $post_id ) ) {
-				$post_id = self::url_to_postid( $item->permalink );
+				$post_id = self::url_to_postid( $object_id );
+				if ( ! $post_id && $object_id !== $item->permalink ) {
+					$post_id = self::url_to_postid( $item->permalink );
+				}
 			}
 			$item->_is_new = is_null( $post_id );
 			$item = apply_filters( 'friends_modify_feed_item', $item, $user_feed, $friend_user, $post_id );
@@ -730,7 +737,7 @@ class Feed {
 				'post_modified_gmt' => $updated_date,
 				'post_status'       => $item->post_status,
 				// Protect query separators from HTML entity decoding in the GUID filters.
-				'guid'              => esc_attr( $item->permalink ),
+				'guid'              => esc_attr( $external_id ? $external_id : $item->permalink ),
 				'comment_count'     => $item->comment_count,
 			);
 
@@ -794,6 +801,10 @@ class Feed {
 				$new_post_ids[ $item_key ] = $post_id;
 
 				$remote_post_ids[ $item->permalink ] = $post_id;
+			}
+
+			if ( $external_id ) {
+				update_post_meta( $post_id, self::POST_URL_META, esc_url_raw( $item->permalink ) );
 			}
 
 			if ( is_null( $old_post ) || intval( $old_post->comment_count ) !== intval( $item->comment_count ) ) {
@@ -1295,9 +1306,12 @@ class Feed {
 			$sql .= ' AND post_author = %d';
 		}
 
-		$sql .= ' AND guid IN (%s, %s) LIMIT 1';
+		$sql .= ' AND (guid IN (%s, %s) OR EXISTS (SELECT 1 FROM ' . $wpdb->postmeta . ' identity_meta WHERE identity_meta.post_id = ' . $wpdb->posts . '.ID AND identity_meta.meta_key IN (%s, %s) AND identity_meta.meta_value = %s)) LIMIT 1';
 		$args[] = $url;
 		$args[] = esc_attr( $url );
+		$args[] = 'external-id';
+		$args[] = self::POST_URL_META;
+		$args[] = $url;
 
 		$post_id = $wpdb->get_var( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery
 			$wpdb->prepare(
