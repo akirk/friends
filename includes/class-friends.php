@@ -210,7 +210,6 @@ class Friends {
 		add_filter( 'login_head', array( $this, 'html_rel_links' ) );
 
 		add_filter( 'after_setup_theme', array( $this, 'enable_post_formats' ) );
-		add_filter( 'cron_schedules', array( $this, 'add_fifteen_minutes_interval' ) ); // phpcs:ignore WordPressVIPMinimum.Performance.IntervalInSeconds.IntervalInSeconds
 		add_action( 'cron_friends_delete_old_posts', array( $this, 'cron_friends_delete_outdated_posts' ) );
 		add_action( 'friends_migrate_post_tags_batch', array( $this, 'cron_migrate_post_tags_batch' ) );
 		add_action( 'friends_migrate_ap_attributed_to_batch', array( $this, 'cron_migrate_ap_attributed_to_batch' ) );
@@ -605,7 +604,7 @@ class Friends {
 		flush_rewrite_rules();
 	}
 
-	public function add_fifteen_minutes_interval( $schedules ) {
+	public static function add_fifteen_minutes_interval( $schedules ) {
 		$schedules['fifteen-minutes'] = array(
 			'interval' => 900,
 			'display'  => __( 'Every 15 Minutes', 'friends' ),
