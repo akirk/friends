@@ -65,6 +65,9 @@ require_once __DIR__ . '/includes/class-third-parties.php';
 require_once __DIR__ . '/includes/class-friend-tag.php';
 require_once __DIR__ . '/includes/class-friends.php';
 
+// Activation can load the plugin after plugins_loaded has already fired.
+add_filter( 'cron_schedules', array( __NAMESPACE__ . '\Friends', 'add_fifteen_minutes_interval' ) ); // phpcs:ignore WordPress.WP.CronInterval.ChangeDetected -- The callback defines a 900-second interval.
+
 add_action( 'plugins_loaded', array( __NAMESPACE__ . '\Friends', 'init' ) );
 
 if ( is_admin() && version_compare( get_option( 'friends_plugin_version' ), FRIENDS_VERSION, '<' ) ) {
