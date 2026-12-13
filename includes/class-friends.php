@@ -516,6 +516,7 @@ class Friends {
 		}
 
 		Migration::backfill_activitypub_attributed_to_acct();
+		Migration::migrate_cached_activitypub_ids();
 
 		update_option( 'friends_plugin_version', Friends::VERSION );
 	}

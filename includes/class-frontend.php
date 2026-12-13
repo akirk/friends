@@ -2052,7 +2052,8 @@ class Frontend {
 	 */
 	public function friend_post_link( $post_link, \WP_Post $post ) {
 		if ( $post && in_array( $post->post_type, apply_filters( 'friends_frontend_post_types', array() ), true ) ) {
-			return get_the_guid( $post );
+			$public_url = get_post_meta( $post->ID, Feed::POST_URL_META, true );
+			return $public_url ? $public_url : get_the_guid( $post );
 		}
 		return $post_link;
 	}

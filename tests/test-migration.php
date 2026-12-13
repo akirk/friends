@@ -12,6 +12,122 @@ namespace Friends;
  */
 class MigrationTest extends \WP_UnitTestCase {
 
+
+	/**
+	 * Keep cached rows and their relationships while replacing legacy public GUIDs.
+	 */
+	public function test_cached_activitypub_ids_preserve_posts_and_public_links() {
+		$object_id = 'https://mastodon.local/users/example/statuses/123?a=1&b=2';
+		$public_url = "https://mastodon.local/@example/123?view=1&name=O'Reilly";
+		$post_id = self::factory()->post->create(
+			array(
+				'post_type' => Friends::CPT,
+				'post_status' => 'trash',
+				'post_title' => 'An older cached post.',
+				'guid' => esc_attr( $public_url ),
+				'meta_input' => array( 'external-id' => $object_id, 'reblog' => true ),
+			)
+		);
+		$comment_id = self::factory()->comment->create( array( 'comment_post_ID' => $post_id ) );
+		$terms = wp_set_object_terms( $post_id, 'migration-tag', Friends::TAG_TAXONOMY );
+		$this->assertNotWPError( $terms );
+		wp_update_post( array( 'ID' => $post_id, 'post_title' => 'Updated before migration.' ) );
+		$before = get_post( $post_id )->to_array();
+		unset( $before['guid'] );
+
+		$preserved_id = self::factory()->post->create(
+			array(
+				'post_type' => Friends::CPT,
+				'guid' => 'https://mastodon.local/@example/456',
+				'meta_input' => array(
+					'external-id' => 'https://mastodon.local/users/example/statuses/456',
+					'_friends_post_url' => 'https://mastodon.local/@example/456?view=full',
+				),
+			)
+		);
+		$result = Migration::run_migration( 'cached_activitypub_ids' );
+		$this->assertTrue( $result['success'] );
+		$status = Migration::get_migration_status_by_id( 'cached_activitypub_ids' );
+		$this->assertFalse( $status['completed'] );
+		$this->assertTrue( $status['in_progress'] );
+		Migration::process_batch( 'cached_activitypub_ids' );
+
+		$this->assertTrue( (bool) get_option( 'friends_cached_ap_ids_migrated' ) );
+		$this->assertFalse( get_option( 'friends_cached_ap_ids_in_progress' ) );
+		$this->assertSame( 'https://mastodon.local/users/example/statuses/123?a=1&amp;b=2', get_post( $post_id )->guid );
+		$this->assertSame( $public_url, get_permalink( $post_id ) );
+		$this->assertSame( 'https://mastodon.local/@example/456?view=full', get_permalink( $preserved_id ) );
+		$after = get_post( $post_id )->to_array();
+		unset( $after['guid'] );
+		$this->assertSame( $before, $after );
+		$this->assertSame( $post_id, (int) get_comment( $comment_id )->comment_post_ID );
+		$this->assertSame( $terms, wp_get_object_terms( $post_id, Friends::TAG_TAXONOMY, array( 'fields' => 'tt_ids' ) ) );
+		$this->assertTrue( (bool) get_post_meta( $post_id, 'reblog', true ) );
+
+		// Rerunning must not replace the original public link with the new GUID.
+		Migration::run_migration( 'cached_activitypub_ids' );
+		Migration::process_batch( 'cached_activitypub_ids' );
+		$this->assertSame( $public_url, get_permalink( $post_id ) );
+		$this->assertFalse( wp_next_scheduled( 'friends_migrate_cached_activitypub_ids_batch' ) );
+		wp_update_post( array( 'ID' => $post_id, 'post_title' => 'Updated after migration.' ) );
+		wp_cache_flush();
+		$this->assertSame( $post_id, (int) Feed::url_to_postid( $object_id ) );
+		$this->assertSame( $post_id, (int) Feed::url_to_postid( $public_url ) );
+	}
+
+	/**
+	 * Start on upgrade and advance across skipped and already migrated rows in small batches.
+	 */
+	public function test_cached_activitypub_id_migration_batches_and_scope() {
+		$invalid_id = self::factory()->post->create(
+			array(
+				'post_type' => Friends::CPT,
+				'guid' => 'https://mastodon.local/@example/invalid',
+				'meta_input' => array( 'external-id' => 'javascript:invalid' ),
+			)
+		);
+		$rss_id = self::factory()->post->create( array( 'post_type' => Friends::CPT, 'guid' => 'https://friend.local/rss-post' ) );
+		$local_id = self::factory()->post->create(
+			array(
+				'guid' => 'https://friend.local/local-post',
+				'meta_input' => array( 'external-id' => 'https://mastodon.local/users/example/statuses/local' ),
+			)
+		);
+		$posts = array();
+		for ( $i = 0; $i < 5; ++$i ) {
+			$posts[] = self::factory()->post->create(
+				array(
+					'post_type' => Friends::CPT,
+					'guid' => 'https://mastodon.local/@example/' . $i,
+					'meta_input' => array( 'external-id' => 'https://mastodon.local/users/example/statuses/' . $i ),
+				)
+			);
+		}
+		update_option( 'friends_plugin_version', Friends::VERSION . '-dev' );
+		update_option( 'friends_migration_status', 'completed', false );
+		delete_option( 'friends_cached_ap_ids_migrated' );
+		Friends::upgrade_plugin();
+		$this->assertTrue( (bool) get_option( 'friends_cached_ap_ids_in_progress' ) );
+		$this->assertSame( 'pending', get_option( 'friends_migration_status' ) );
+
+		Migration::migrate_cached_activitypub_ids_batch( 2 );
+		$this->assertSame( 2, get_option( 'friends_cached_ap_ids_processed' ) );
+		$this->assertSame( 'https://mastodon.local/users/example/statuses/0', get_post( $posts[0] )->guid );
+		$this->assertSame( 'https://mastodon.local/@example/1', get_post( $posts[1] )->guid );
+		Migration::migrate_cached_activitypub_ids_batch( 2 );
+		Migration::migrate_cached_activitypub_ids_batch( 2 );
+		$this->assertFalse( (bool) get_option( 'friends_cached_ap_ids_migrated' ) );
+		Migration::migrate_cached_activitypub_ids_batch( 2 );
+		$this->assertTrue( (bool) get_option( 'friends_cached_ap_ids_migrated' ) );
+		foreach ( $posts as $i => $id ) {
+			$this->assertSame( 'https://mastodon.local/users/example/statuses/' . $i, get_post( $id )->guid );
+			$this->assertSame( 'https://mastodon.local/@example/' . $i, get_permalink( $id ) );
+		}
+		$this->assertSame( 'https://mastodon.local/@example/invalid', get_post( $invalid_id )->guid );
+		$this->assertSame( 'https://friend.local/rss-post', get_post( $rss_id )->guid );
+		$this->assertSame( 'https://friend.local/local-post', get_post( $local_id )->guid );
+	}
+
 	/**
 	 * Simulate the old CPT registration and create test data
 	 */

@@ -46,6 +46,7 @@ class Migration {
 		add_action( 'wp_ajax_friends_deactivate_feed_by_url', array( $this, 'ajax_deactivate_feed_by_url' ) );
 		add_action( 'friends_convert_friend_users_batch', array( __CLASS__, 'convert_friend_users_batch' ) );
 		add_action( 'friends_link_feeds_as_term_children_batch', array( __CLASS__, 'link_feeds_as_term_children_batch' ) );
+		add_action( 'friends_migrate_cached_activitypub_ids_batch', array( __CLASS__, 'migrate_cached_activitypub_ids_batch' ) );
 
 		// Register debug output hooks for migrations.
 		add_action( 'friends_migration_debug_link_activitypub_feeds_to_actors', array( $this, 'debug_link_activitypub_feeds_to_actors' ) );
@@ -294,6 +295,24 @@ class Migration {
 				),
 			)
 		);
+		self::register(
+			array(
+				'id'            => 'cached_activitypub_ids',
+				'version'       => 'unreleased',
+				'title'         => 'Use ActivityPub IDs for Cached Posts',
+				'description'   => 'Updates older cached posts to use their ActivityPub IDs while preserving their public links.',
+				'method'        => 'migrate_cached_activitypub_ids',
+				'status_option' => 'friends_cached_ap_ids_migrated',
+				'batched'       => true,
+				'batch_method'  => 'migrate_cached_activitypub_ids_batch',
+				'cron_hook'     => 'friends_migrate_cached_activitypub_ids_batch',
+				'progress'      => array(
+					'in_progress' => 'friends_cached_ap_ids_in_progress',
+					'total'       => 'friends_cached_ap_ids_total',
+					'processed'   => 'friends_cached_ap_ids_processed',
+				),
+			)
+		);
 	}
 
 	/**
@@ -480,7 +499,9 @@ class Migration {
 			// If the method returned without setting the status option
 			// (e.g. nothing to migrate, or required plugin not active),
 			// mark the migration as completed.
-			if ( $migration['status_option'] && ! get_option( $migration['status_option'] ) ) {
+			$in_progress = $migration['batched'] && ! empty( $migration['progress']['in_progress'] )
+				&& get_option( $migration['progress']['in_progress'] );
+			if ( $migration['status_option'] && ! get_option( $migration['status_option'] ) && ! $in_progress ) {
 				update_option( $migration['status_option'], true, false );
 			}
 
@@ -3359,5 +3380,142 @@ class Migration {
 		update_option( 'friends_feeds_term_children_processed', $processed, false );
 
 		wp_schedule_single_event( time() + 1, 'friends_link_feeds_as_term_children_batch' );
+	}
+
+	/**
+	 * Schedule older cached ActivityPub posts for canonical ID storage.
+	 *
+	 * @since unreleased
+	 */
+	public static function migrate_cached_activitypub_ids() {
+		if ( get_option( 'friends_cached_ap_ids_migrated' ) || get_option( 'friends_cached_ap_ids_in_progress' ) ) {
+			return;
+		}
+
+		global $wpdb;
+		$stats = $wpdb->get_row( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+			$wpdb->prepare(
+				"SELECT COUNT(*) AS total, MAX(ID) AS max_id FROM {$wpdb->posts}
+				WHERE post_type = %s AND EXISTS (
+					SELECT 1 FROM {$wpdb->postmeta} identity_meta
+					WHERE identity_meta.post_id = {$wpdb->posts}.ID AND meta_key = %s
+				)",
+				Friends::CPT,
+				'external-id'
+			)
+		);
+		if ( ! $stats ) {
+			return;
+		}
+		if ( ! $stats->total ) {
+			update_option( 'friends_cached_ap_ids_migrated', true, false );
+			return;
+		}
+
+		update_option( 'friends_cached_ap_ids_total', (int) $stats->total, false );
+		update_option( 'friends_cached_ap_ids_max_id', (int) $stats->max_id, false );
+		update_option( 'friends_cached_ap_ids_last_id', 0, false );
+		update_option( 'friends_cached_ap_ids_processed', 0, false );
+		update_option( 'friends_cached_ap_ids_in_progress', true, false );
+		update_option( 'friends_migration_status', 'pending', false );
+		wp_schedule_single_event( time(), 'friends_migrate_cached_activitypub_ids_batch' );
+	}
+
+	/**
+	 * Rewrite a bounded batch of cached GUIDs without recreating posts.
+	 *
+	 * @since unreleased
+	 *
+	 * @param int $batch_size Maximum cached posts to inspect in this batch.
+	 */
+	public static function migrate_cached_activitypub_ids_batch( $batch_size = 50 ) {
+		if ( ! get_option( 'friends_cached_ap_ids_in_progress' ) ) {
+			return;
+		}
+
+		global $wpdb;
+		$last_id = (int) get_option( 'friends_cached_ap_ids_last_id', 0 );
+		$max_id = (int) get_option( 'friends_cached_ap_ids_max_id', 0 );
+		$batch_size = max( 1, (int) $batch_size );
+		$posts = $wpdb->get_results( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+			$wpdb->prepare(
+				"SELECT ID, guid FROM {$wpdb->posts}
+				WHERE post_type = %s AND ID > %d AND ID <= %d AND EXISTS (
+					SELECT 1 FROM {$wpdb->postmeta} identity_meta
+					WHERE identity_meta.post_id = {$wpdb->posts}.ID AND meta_key = %s
+				) ORDER BY ID ASC LIMIT %d",
+				Friends::CPT,
+				$last_id,
+				$max_id,
+				'external-id',
+				$batch_size
+			)
+		);
+		if ( $wpdb->last_error ) {
+			wp_schedule_single_event( time() + MINUTE_IN_SECONDS, 'friends_migrate_cached_activitypub_ids_batch' );
+			return;
+		}
+
+		update_meta_cache( 'post', wp_list_pluck( $posts, 'ID' ) );
+		$processed = (int) get_option( 'friends_cached_ap_ids_processed', 0 );
+		$failed = false;
+		foreach ( $posts as $post ) {
+			$object_id = get_post_meta( $post->ID, 'external-id', true );
+			if ( is_string( $object_id ) && in_array( wp_parse_url( $object_id, PHP_URL_SCHEME ), array( 'http', 'https' ), true )
+				&& wp_parse_url( $object_id, PHP_URL_HOST ) && esc_url_raw( $object_id ) === $object_id ) {
+				// Use the same GUID sanitization as a new cache row; wp_update_post() keeps the old GUID.
+				$guid = wp_unslash( sanitize_post_field( 'guid', esc_attr( $object_id ), $post->ID, 'db' ) );
+				if ( $post->guid !== $guid ) {
+					if ( ! metadata_exists( 'post', $post->ID, Feed::POST_URL_META ) ) {
+						// Core's decoders also change literal &lt; in URLs. Reverse only GUID escaping.
+						$public_url = strtr(
+							$post->guid,
+							array(
+								'&amp;'  => '&',
+								'&#038;' => '&',
+								'&#039;' => "'",
+							)
+						);
+						if ( ! add_post_meta( $post->ID, Feed::POST_URL_META, wp_slash( $public_url ), true )
+							&& ! metadata_exists( 'post', $post->ID, Feed::POST_URL_META ) ) {
+							$failed = true;
+							break;
+						}
+					}
+					$result = $wpdb->update( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+						$wpdb->posts,
+						array( 'guid' => $guid ),
+						array(
+							'ID'        => (int) $post->ID,
+							'post_type' => Friends::CPT,
+							'guid'      => $post->guid,
+						),
+						array( '%s' ),
+						array( '%d', '%s', '%s' )
+					);
+					if ( false === $result ) {
+						$failed = true;
+						break;
+					}
+					clean_post_cache( $post->ID );
+				}
+			}
+			$last_id = (int) $post->ID;
+			++$processed;
+		}
+		update_option( 'friends_cached_ap_ids_last_id', $last_id, false );
+		update_option( 'friends_cached_ap_ids_processed', $processed, false );
+
+		if ( ! $failed && count( $posts ) < $batch_size ) {
+			update_option( 'friends_cached_ap_ids_migrated', true, false );
+			foreach ( array( 'in_progress', 'total', 'processed', 'last_id', 'max_id' ) as $suffix ) {
+				delete_option( 'friends_cached_ap_ids_' . $suffix );
+			}
+			wp_clear_scheduled_hook( 'friends_migrate_cached_activitypub_ids_batch' );
+			return;
+		}
+		if ( ! wp_next_scheduled( 'friends_migrate_cached_activitypub_ids_batch' ) ) {
+			wp_schedule_single_event( time() + ( $failed ? MINUTE_IN_SECONDS : 1 ), 'friends_migrate_cached_activitypub_ids_batch' );
+		}
 	}
 }

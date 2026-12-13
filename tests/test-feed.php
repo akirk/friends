@@ -163,6 +163,64 @@ class FeedTest extends \WP_UnitTestCase {
 	}
 
 	/**
+	 * Cache ActivityPub objects by ID while retaining their public links and old rows.
+	 *
+	 * @dataProvider activitypub_cache_states
+	 * @param bool $legacy Whether the cached post predates canonical GUID storage.
+	 */
+	public function test_activitypub_object_identity_and_public_link( $legacy ) {
+		$user = User::get_user_by_id( $this->friend_id );
+		$feed = $user->save_feed( 'http://friend.local/activitypub', array( 'parser' => 'simplepie' ) );
+		$this->assertNotWPError( $feed );
+		$object_id = 'https://mastodon.local/users/example/statuses/123?a=1&b=2';
+		$public_url = 'https://mastodon.local/@example/123';
+		$post_id = 0;
+		if ( $legacy ) {
+			$post_id = self::factory()->post->create(
+				array(
+					'post_type' => Friends::CPT,
+					'post_author' => $this->friend_id,
+					'guid' => $public_url,
+					'meta_input' => array( 'external-id' => $object_id ),
+				)
+			);
+		}
+		$item = new Feed_Item(
+			array(
+				'permalink' => $public_url,
+				'_external_id' => $object_id,
+				'content' => 'The same remote object.',
+				'date' => gmdate( 'c', \time() - 10 ),
+			)
+		);
+		$new_posts = Friends::get_instance()->feed->process_incoming_feed_items( array( $item ), $feed );
+		$this->assertCount( $legacy ? 0 : 1, $new_posts );
+		if ( ! $legacy ) {
+			$post_id = (int) array_keys( $new_posts )[0];
+			$this->assertSame( 'https://mastodon.local/users/example/statuses/123?a=1&amp;b=2', get_post( $post_id )->guid );
+		}
+		$this->assertSame( $post_id, (int) Feed::url_to_postid( $object_id ) );
+		$this->assertSame( $post_id, (int) Feed::url_to_postid( $public_url ) );
+		$this->assertSame( $public_url, get_permalink( $post_id ) );
+
+		// Core rewrites GUID escaping on updates, but both identifiers must still resolve.
+		wp_update_post( array( 'ID' => $post_id, 'post_title' => 'Updated remote post.' ) );
+		wp_cache_flush();
+		$this->assertSame( $post_id, (int) Feed::url_to_postid( $object_id ) );
+		$this->assertSame( $post_id, (int) Feed::url_to_postid( $public_url ) );
+		$this->assertSame( array(), Friends::get_instance()->feed->process_incoming_feed_items( array( $item ), $feed ) );
+	}
+
+	/**
+	 * Existing and newly cached objects must resolve through the same identifiers.
+	 *
+	 * @return array Cache states.
+	 */
+	public static function activitypub_cache_states() {
+		return array( 'new' => array( false ), 'legacy' => array( true ) );
+	}
+
+	/**
 	 * Test parsing a feed with ampersand URLs.
 	 */
 	public function test_parse_feed_with_url_ampersand() {
