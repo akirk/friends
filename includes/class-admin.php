@@ -1433,6 +1433,7 @@ class Admin {
 
 		array_pop( $args['rules'] );
 		Friends::template_loader()->get_template_part( 'admin/edit-raw-rules', null, $args );
+		Friends::template_loader()->get_template_part( 'admin/settings-footer' );
 	}
 
 	/**
@@ -1657,6 +1658,7 @@ class Admin {
 		// phpcs:enable WordPress.Security.NonceVerification
 
 		Friends::template_loader()->get_template_part( 'admin/edit-friend', null, $args );
+		Friends::template_loader()->get_template_part( 'admin/settings-footer' );
 	}
 
 	public function ajax_refresh_feeds() {
@@ -2099,6 +2101,7 @@ class Admin {
 				'friend' => $friend,
 			)
 		);
+		Friends::template_loader()->get_template_part( 'admin/settings-footer' );
 	}
 
 	/**
@@ -2341,6 +2344,7 @@ class Admin {
 		// phpcs:enable WordPress.Security.NonceVerification
 
 		Friends::template_loader()->get_template_part( 'admin/edit-feeds', null, $args );
+		Friends::template_loader()->get_template_part( 'admin/settings-footer' );
 	}
 
 	/**
