@@ -226,6 +226,7 @@ class Friends {
 
 		add_filter( 'request', array( $this, 'limit_post_format_request' ), 20 );
 		add_filter( 'my_apps_plugins', array( $this, 'register_my_apps' ) );
+		add_filter( 'my_apps_widgets', array( $this, 'register_my_apps_widgets' ) );
 		User::register_wrapper_hooks();
 	}
 
@@ -1103,6 +1104,141 @@ class Friends {
 			'url'      => '/friends/',
 		);
 		return $apps;
+	}
+
+	/**
+	 * Register launcher widgets for users who can access Friends.
+	 *
+	 * @param array $widgets Existing widget definitions.
+	 * @return array
+	 */
+	public function register_my_apps_widgets( $widgets ) {
+		if ( current_user_can( self::REQUIRED_ROLE ) ) {
+			$authors = array( 'all' => __( 'All friends', 'friends' ) );
+			foreach ( User_Query::all_associated_users()->get_results() as $author ) {
+				if ( $author instanceof Subscription && Subscription::is_folder( $author->get_term_id() ) ) {
+					continue;
+				}
+				$key = $author instanceof Subscription ? 'subscription-' . $author->get_term_id() : 'user-' . $author->ID;
+				$authors[ $key ] = $author->display_name ? $author->display_name : $author->user_login;
+			}
+			$widgets['friends-recent-posts'] = array(
+				'app'      => 'friends',
+				'name'     => __( 'Recent posts', 'friends' ),
+				'layout'   => 'list',
+				'callback' => array( $this, 'my_apps_recent_posts' ),
+				'settings' => array(
+					'author'      => array(
+						'label'   => __( 'Author', 'friends' ),
+						'default' => 'all',
+						'options' => $authors,
+					),
+					'metadata'    => array(
+						'label'   => __( 'Metadata', 'friends' ),
+						'default' => 'author',
+						'options' => array(
+							'none'        => __( 'None', 'friends' ),
+							'author'      => __( 'Author', 'friends' ),
+							'date'        => __( 'Date', 'friends' ),
+							'author-date' => __( 'Author and date', 'friends' ),
+						),
+					),
+					'date_format' => array(
+						'label'   => __( 'Date display', 'friends' ),
+						'default' => 'date',
+						'options' => array(
+							'date'     => __( 'Date', 'friends' ),
+							'datetime' => __( 'Date and time', 'friends' ),
+							'relative' => __( 'Relative time', 'friends' ),
+						),
+					),
+				),
+			);
+		}
+		return $widgets;
+	}
+
+	/**
+	 * Return the latest feed posts for the My Apps launcher.
+	 *
+	 * @param array $settings Saved widget settings.
+	 * @return array
+	 */
+	public function my_apps_recent_posts( $settings = array() ) {
+		if ( ! current_user_can( self::REQUIRED_ROLE ) ) {
+			return array();
+		}
+
+		$query = new \WP_Query();
+		$args = array(
+			'post_type'      => self::CPT,
+			'post_status'    => array( 'publish', 'private' ),
+			'posts_per_page' => 3,
+			'orderby'        => array(
+				'date' => 'DESC',
+				'ID'   => 'DESC',
+			),
+			'no_found_rows'  => true,
+		);
+		$selected = isset( $settings['author'] ) ? $settings['author'] : 'all';
+		if ( 'all' !== $selected ) {
+			$found = false;
+			foreach ( User_Query::all_associated_users()->get_results() as $author ) {
+				if ( $author instanceof Subscription && Subscription::is_folder( $author->get_term_id() ) ) {
+					continue;
+				}
+				$key = $author instanceof Subscription ? 'subscription-' . $author->get_term_id() : 'user-' . $author->ID;
+				if ( $key === $selected ) {
+					$args = $author->modify_get_posts_args_by_author( $args );
+					$found = true;
+					break;
+				}
+			}
+			if ( ! $found ) {
+				return array();
+			}
+		}
+		$query->query( $args );
+		$metadata = isset( $settings['metadata'] ) ? $settings['metadata'] : 'author';
+		$items = array();
+		foreach ( $query->posts as $post ) {
+			$author = User::get_post_author( $post );
+			$title = trim( wp_strip_all_tags( html_entity_decode( $post->post_title, ENT_QUOTES, get_bloginfo( 'charset' ) ) ) );
+			if ( '' === $title ) {
+				$title = wp_trim_words( wp_strip_all_tags( strip_shortcodes( $post->post_content ) ), 15 );
+			}
+			$item = array(
+				'title' => '' === $title ? __( 'Untitled post', 'friends' ) : $title,
+				'url'   => $author->get_local_friends_page_url( $post->ID ),
+			);
+			$meta = array();
+			if ( in_array( $metadata, array( 'author', 'author-date' ), true ) ) {
+				$meta[] = $author->display_name;
+			}
+			if ( in_array( $metadata, array( 'date', 'author-date' ), true ) ) {
+				$date_format = isset( $settings['date_format'] ) ? $settings['date_format'] : 'date';
+				if ( 'relative' === $date_format ) {
+					$timestamp = get_post_timestamp( $post );
+					$now = time();
+					if ( false !== $timestamp ) {
+						$meta[] = $timestamp > $now
+							/* translators: %s: Human-readable time difference. */
+							? sprintf( __( 'in %s', 'friends' ), human_time_diff( $now, $timestamp ) )
+							/* translators: %s: Human-readable time difference. */
+							: sprintf( __( '%s ago', 'friends' ), human_time_diff( $timestamp, $now ) );
+					}
+				} elseif ( 'datetime' === $date_format ) {
+					$meta[] = get_the_date( get_option( 'date_format' ) . ' ' . get_option( 'time_format' ), $post );
+				} else {
+					$meta[] = get_the_date( '', $post );
+				}
+			}
+			if ( $meta ) {
+				$item['meta'] = implode( ' · ', $meta );
+			}
+			$items[] = $item;
+		}
+		return array( 'items' => $items );
 	}
 
 	/**
