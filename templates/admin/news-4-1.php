@@ -16,21 +16,9 @@
 		</div>
 
 		<div class="friends-news-change">
-			<h4><?php esc_html_e( 'Browser Extension', 'friends' ); ?></h4>
-			<p>
-				<?php esc_html_e( 'Subscribe to any site you are visiting with one click by installing the Friends browser extension for Chrome or Firefox.', 'friends' ); ?>
-			</p>
-			<p>
-				<?php esc_html_e( 'The same connection lets companion plugins add quick actions to the extension popup, such as saving the current page to a collection or sending it to your eReader.', 'friends' ); ?>
-			</p>
-			<p>
-				<a class="button button-primary" href="https://chromewebstore.google.com/detail/friends/ledbghpaplkpclndlommpbokndieflhl" target="_blank" rel="noopener noreferrer">
-					<?php esc_html_e( 'Install for Chrome', 'friends' ); ?>
-				</a>
-				<a class="button button-primary" href="https://addons.mozilla.org/en-US/firefox/addon/wpfriends/" target="_blank" rel="noopener noreferrer">
-					<?php esc_html_e( 'Install for Firefox', 'friends' ); ?>
-				</a>
-			</p>
+			<h4><?php esc_html_e( 'Browser Extensions', 'friends' ); ?></h4>
+			<p><?php esc_html_e( 'Use Blummy to subscribe to pages with Friends, or FediFox for Firefox to interact with ActivityPub profiles and posts.', 'friends' ); ?></p>
+			<p><a class="button button-primary" href="<?php echo esc_url( admin_url( 'admin.php?page=friends-browser-extension' ) ); ?>"><?php esc_html_e( 'Set up browser extensions', 'friends' ); ?></a></p>
 		</div>
 
 		<div class="friends-news-change">

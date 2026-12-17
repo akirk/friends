@@ -189,7 +189,7 @@ class Admin {
 			add_submenu_page( 'friends', $title, $title, $required_role, 'friends-logs', array( $this, 'render_friends_logs' ) );
 		}
 
-		$title = __( 'Browser Extension', 'friends' );
+		$title = __( 'Browser Extensions', 'friends' );
 		add_submenu_page( 'friends', $title, $title, $required_role, 'friends-browser-extension', array( $this, 'render_browser_extension' ) );
 
 		if ( isset( $_GET['page'] ) && 'unfriend' === $_GET['page'] ) {
@@ -602,6 +602,11 @@ class Admin {
 		return apply_filters(
 			'friends_news_entries',
 			array(
+				array(
+					'version'  => '4.5',
+					'title'    => __( '4.5: Blummy & FediFox', 'friends' ),
+					'template' => 'admin/news-4-5',
+				),
 				array(
 					'version'  => '4.4',
 					'title'    => __( '4.4: Content Warnings', 'friends' ),
@@ -2811,7 +2816,7 @@ class Admin {
 		add_filter(
 			'friends_admin_tabs',
 			function ( $menu ) {
-				$menu[ __( 'Browser Extension', 'friends' ) ] = 'friends-browser-extension';
+				$menu[ __( 'Browser Extensions', 'friends' ) ] = 'friends-browser-extension';
 				return $menu;
 			}
 		);
@@ -3123,14 +3128,10 @@ class Admin {
 				<a href="javascript:void(location.href='<?php echo esc_attr( self_admin_url( 'admin.php?page=add-friend&url=' ) ); ?>'+encodeURIComponent(location.href))" style="display: inline-block; padding: .5em; border: 1px solid #999; border-radius: 4px; background-color: #ddd;text-decoration: none; margin-right: 3em"><?php esc_html_e( 'Add friend', 'friends' ); ?></a>
 				<a href="javascript:void(location.href='<?php echo esc_attr( self_admin_url( 'admin.php?page=add-friend&url=' ) ); ?>'+encodeURIComponent(location.href))" style="display: inline-block; padding: .5em; border: 1px solid #999; border-radius: 4px; background-color: #ddd; text-decoration: none; margin-right: 3em"><?php esc_html_e( 'Subscribe', 'friends' ); ?></a>
 			</p>
-			<h3><?php esc_html_e( 'Browser Extension', 'friends' ); ?></h3>
+			<h3><?php esc_html_e( 'Browser Extensions', 'friends' ); ?></h3>
 
-			<p><?php esc_html_e( 'For a smoother experience, install the Friends browser extension. It adds a toolbar button to subscribe to the current site with one click, plus quick actions provided by other Friends-aware plugins.', 'friends' ); ?></p>
-			<p>
-				<a href="https://chromewebstore.google.com/detail/friends/ledbghpaplkpclndlommpbokndieflhl"><?php esc_html_e( 'Chrome Extension', 'friends' ); ?></a>
-				&nbsp;·&nbsp;
-				<a href="https://addons.mozilla.org/en-US/firefox/addon/wpfriends/"><?php esc_html_e( 'Firefox Extension', 'friends' ); ?></a>
-			</p>
+			<p><?php esc_html_e( 'Use Blummy to subscribe to pages with Friends, or FediFox for Firefox to interact with ActivityPub profiles and posts. Configure your browser extensions in Friends settings.', 'friends' ); ?></p>
+			<p><a href="<?php echo esc_url( admin_url( 'admin.php?page=friends-browser-extension' ) ); ?>"><?php esc_html_e( 'Set up browser extensions', 'friends' ); ?></a></p>
 		</div>
 		<?php
 	}
