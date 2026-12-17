@@ -603,6 +603,11 @@ class Admin {
 			'friends_news_entries',
 			array(
 				array(
+					'version'  => '4.5',
+					'title'    => __( '4.5: Blummy & FediFox', 'friends' ),
+					'template' => 'admin/news-4-5',
+				),
+				array(
 					'version'  => '4.4',
 					'title'    => __( '4.4: Content Warnings', 'friends' ),
 					'template' => 'admin/news-4-4',
