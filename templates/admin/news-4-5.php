@@ -23,5 +23,5 @@
 		</div>
 	</div>
 
-	<p><?php esc_html_e( 'The Friends browser extension is no longer offered. Existing installations can continue using their API key and compatible plugin actions.', 'friends' ); ?></p>
+	<p><?php esc_html_e( 'The Friends browser extension is deprecated. Existing installations can continue using their API key and compatible plugin actions.', 'friends' ); ?></p>
 </div>

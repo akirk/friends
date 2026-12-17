@@ -63,7 +63,7 @@ That's exactly the point — with WordPress you own your data and decide where t
 Cached posts are stored as the custom post type `friend_post_cache`. When you unfollow someone, their cached posts are removed with them.
 
 ### Is there a browser extension?
-Use [Blummy](https://blummy.com/) and add your personalized Subscribe with Friends action from Friends → Browser Extensions. Run it on a page to open Add Friend with its URL; no API key is needed. [FediFox for Firefox](https://addons.mozilla.org/en-US/firefox/addon/fedifox/), by Matthias Pfefferle, supports following, liking, sharing and replying through ActivityPub. It requires the ActivityPub plugin with client-to-server API and OAuth support; connect your account through FediFox. The Friends extension is no longer offered, but its API remains available for existing installations and compatible plugin actions.
+Use [Blummy](https://blummy.com/) and add your personalized Subscribe with Friends action from Friends → Browser Extensions. Run it on a page to open Add Friend with its URL; no API key is needed. [FediFox for Firefox](https://addons.mozilla.org/en-US/firefox/addon/fedifox/), by Matthias Pfefferle, supports following, liking, sharing and replying through ActivityPub. It requires the ActivityPub plugin with client-to-server API and OAuth support; connect your account through FediFox. The Friends extension is deprecated, but its API remains available for existing installations and compatible plugin actions.
 
 ## Screenshots
 

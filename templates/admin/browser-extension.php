@@ -25,7 +25,7 @@ $blummy_url = 'https://blummy.com/#add=' . rawurlencode( wp_json_encode( $blumml
 </div>
 
 <h2><?php esc_html_e( 'Legacy Friends Extension', 'friends' ); ?></h2>
-<p><?php esc_html_e( 'The Friends browser extension is no longer offered. Existing installations can continue using the API key below. For new installations, use Blummy or FediFox above.', 'friends' ); ?></p>
+<p><?php esc_html_e( 'The Friends browser extension is deprecated. Existing installations can continue using the API key below. For new installations, use Blummy or FediFox above.', 'friends' ); ?></p>
 
 <form method="post">
 	<?php wp_nonce_field( 'friends-browser-extension' ); ?>
