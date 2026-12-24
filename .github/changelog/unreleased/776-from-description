@@ -1,0 +1,3 @@
+Type: fixed
+
+Fix fatal errors when receiving followers-only posts without a user actor, and Undo activities that contain only a URL.
