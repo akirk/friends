@@ -284,6 +284,69 @@ class ActivityPubTest extends Friends_TestCase_Cache_HTTP {
 		);
 	}
 
+	/**
+	 * With the blog as the only ActivityPub actor, a user who follows someone still
+	 * receives that person's followers-only posts, but has no actor of their own.
+	 */
+	public function test_incoming_followers_only_post_for_user_without_actor() {
+		update_option( 'activitypub_actor_mode', ACTIVITYPUB_BLOG_MODE );
+		$user_id = get_current_user_id();
+		$this->assertWPError( \Activitypub\Collection\Actors::get_by_id( $user_id ) );
+
+		$id = $this->actor . '/statuses/followers-only';
+		$followers = $this->actor . '/followers';
+		do_action(
+			'activitypub_inbox_create',
+			array(
+				'type'   => 'Create',
+				'id'     => $id . '/activity',
+				'actor'  => $this->actor,
+				'to'     => array( $followers ),
+				'object' => array(
+					'type'         => 'Note',
+					'id'           => $id,
+					'content'      => 'A followers-only post.',
+					'published'    => '2026-12-23T09:00:00Z',
+					'attributedTo' => $this->actor,
+					'to'           => array( $followers ),
+				),
+			),
+			$user_id
+		);
+
+		$post = get_post( Feed::url_to_postid( $id ) );
+		$this->assertInstanceOf( \WP_Post::class, $post );
+		$this->assertSame( Friends::CPT, $post->post_type );
+		$this->assertStringContainsString( 'A followers-only post.', $post->post_content );
+	}
+
+	/**
+	 * Without the undone activity's type there is nothing to act on.
+	 *
+	 * @dataProvider incoming_undo_objects_without_type
+	 */
+	public function test_incoming_undo_without_object_type_is_ignored( $undone ) {
+		$parser = Friends::get_instance()->feed->get_feed_parser( Feed_Parser_ActivityPub::SLUG );
+		$this->assertFalse(
+			$parser->handle_received_undo(
+				array(
+					'type'   => 'Undo',
+					'id'     => $this->actor . '/undo/1',
+					'actor'  => $this->actor,
+					'object' => $undone,
+				),
+				get_current_user_id()
+			)
+		);
+	}
+
+	public static function incoming_undo_objects_without_type() {
+		return array(
+			'activity URL'        => array( 'https://mastodon.local/users/akirk/likes/1' ),
+			'object without type' => array( array( 'id' => 'https://mastodon.local/users/akirk/likes/1' ) ),
+		);
+	}
+
 	public function test_incoming_post() {
 		$this->friend->update_user_option( 'activitypub_friends_show_replies', '1' );
 		$now = time() - 10;

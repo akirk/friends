@@ -2733,11 +2733,15 @@ class Feed_Parser_ActivityPub extends Feed_Parser_V2 {
 	}
 
 	public function handle_received_create( $activity, $user_id ) {
+		// The user can follow people without having an actor, for example when only the blog has one.
+		$actor = \Activitypub\Collection\Actors::get_by_id( $user_id );
+
 		if (
 			\Activitypub\is_activity_public( $activity ) ||
 			// Only accept messages that have the user in the "to" field.
 			empty( $activity['to'] ) ||
-			! in_array( \Activitypub\Collection\Actors::get_by_id( $user_id )->get_id(), (array) $activity['to'], true )
+			is_wp_error( $actor ) ||
+			! in_array( $actor->get_id(), (array) $activity['to'], true )
 		) {
 			return $this->handle_received_activity( $activity, $user_id, 'create' );
 		}
@@ -2806,7 +2810,8 @@ class Feed_Parser_ActivityPub extends Feed_Parser_V2 {
 		}
 
 		if ( 'undo' === $type ) {
-			if ( ! isset( $activity['object'] ) ) {
+			// The object can be just a URL, which doesn't tell us what to undo.
+			if ( ! isset( $activity['object']['type'] ) ) {
 				return false;
 			}
 			$activity = $activity['object'];
